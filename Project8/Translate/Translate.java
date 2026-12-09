@@ -238,14 +238,31 @@ public class Translate implements Absyn.TreeVisitor
         return new Nx(body);
     }
 
-    public Exp visit(Absyn.IfStmt s)
-    {
-        Exp condition = s.test.accept(this);
-        Exp thenPart = s.thenStmt.accept(this);
-        Exp elsePart = s.elseStmt == null
-            ? null : s.elseStmt.accept(this);
-        return new IfThenElseExp(condition, thenPart, elsePart);
+    public Exp visit(Absyn.IfStmt s) {
+    Exp condition = s.test.accept(this);
+    Tree.Stm thenPart = s.thenStmt.accept(this).unNx();
+    Label thenLabel = new Label();
+    Label done = new Label();
+
+    if (s.elseStmt == null) {
+        return new Nx(SEQ(
+            condition.unCx(thenLabel, done),
+            SEQ(SEQ(LABEL(thenLabel), thenPart), LABEL(done))
+        ));
     }
+
+    Tree.Stm elsePart = s.elseStmt.accept(this).unNx();
+    Label elseLabel = new Label();
+
+    Tree.Stm test = condition.unCx(thenLabel, elseLabel);
+    Tree.Stm thenBlock = SEQ(LABEL(thenLabel), SEQ(thenPart, JUMP(done)));
+    Tree.Stm elseBlock = SEQ(LABEL(elseLabel), elsePart);
+
+    return new Nx(SEQ(
+        test,
+        SEQ(thenBlock, SEQ(elseBlock, LABEL(done)))
+    ));
+}
 
     public Exp visit(Absyn.WhileStmt s)
     {
