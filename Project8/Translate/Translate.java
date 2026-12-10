@@ -2,6 +2,9 @@
  * COSC 4400 - Project #7
  * Translates checked MiniJava AST nodes into intermediate representation.
  * @authors Nick Grons, Ben Ferber
+ * Integration edit assisted by OpenAI Codex. Prompts: "The final compilers
+ * project is making what we have up till project 9 into a fully functioning
+ * compiler" and "begin".
  * Instructor Dr. Brylow
  * TA-BOT:MAILTO nicholas.grons@marquette.edu benjamin.ferber@marquette.edu
  */
@@ -180,15 +183,8 @@ public class Translate implements Absyn.TreeVisitor
                 body = SEQ(body, MOVE(TEMP(frame.RV()), result));
             }
 
-            LinkedList<Tree.Stm> statements = new LinkedList<Tree.Stm>();
-            statements.add(body);
-            frame.procEntryExit1(statements);
-
-            Tree.Stm procedure = null;
-            for (Tree.Stm statement : statements) {
-                procedure = SEQ(procedure, statement);
-            }
-            frags.add(new ProcFrag(procedure, frame));
+            // Assem.Main adds the calling convention moves after trace scheduling.
+            frags.add(new ProcFrag(body, frame));
         } finally {
             varEnv.endScope();
             frame = previousFrame;
