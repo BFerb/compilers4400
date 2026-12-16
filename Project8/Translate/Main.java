@@ -40,23 +40,8 @@ public class Main
 	    System.exit(-1);
 	}
 		
-	Semant.ClassBuilder builder = new Semant.ClassBuilder();
-        builder.build(parse);
-        if (builder.hasErrors()) {
-            System.exit(1);
-            return;
-        }
-
-        Semant.TypeChecker checker =
-            new Semant.TypeChecker(builder.getClassEnv());
-        checker.check(parse);
-        if (checker.hasErrors()) {
-            System.exit(1);
-            return;
-        }
-
-        Translate translate = new Translate(new Riscv.RiscvFrame());
-	parse.accept(translate);
+	Translate translate = Translate.checked(parse);
+        if (translate == null) System.exit(1);
 		
 	PrintWriter writer = new PrintWriter(System.out);
 		

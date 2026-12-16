@@ -60,7 +60,11 @@ public abstract class Instr
     /** Formats an assembly instruction as a string. */
     public String toString() 
 	{
-		StringBuffer s = new StringBuffer();
+		return format(Temp::toString);
+    }
+
+    public String format(java.util.function.Function<Temp, String> name) {
+        StringBuffer s = new StringBuffer();
 		int len = assem.length();
 		for(int i=0; i<len; i++)
 			if (assem.charAt(i)=='`')
@@ -69,13 +73,13 @@ public abstract class Instr
 				case 's': 
 				{
 					int n = Character.digit(assem.charAt(++i),10);
-					s.append(use[n].toString());
+					s.append(name.apply(use[n]));
 					break;
 				}
 				case 'd': 
 				{
 					int n = Character.digit(assem.charAt(++i),10);
-					s.append(def[n].toString());
+					s.append(name.apply(def[n]));
 					break;
 				}
 				case 'j': 

@@ -10,6 +10,7 @@ package Riscv;
 import Assem.Instr;
 import Assem.OPER;
 import Temp.Temp;
+import Temp.Label;
 import Tree.*;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -24,7 +25,14 @@ public class Codegen extends CodeVisitor {
     // An argument move can overwrite a register needed by a later operand.
     private Map<Temp, Temp> savedArguments = Collections.emptyMap();
 
+    private final boolean executable;
+
     public Codegen(RiscvFrame frame) {
+        this(frame, false);
+    }
+
+    public Codegen(RiscvFrame frame, boolean executable) {
+        this.executable = executable;
         this.frame = frame;
     }
 
@@ -74,7 +82,7 @@ public class Codegen extends CodeVisitor {
 
     public void visit(CJUMP node) {
         String branch;
-        switch (node.relop) {
+        switch (executable ? CJUMP.notRel(node.relop) : node.relop) {
             case CJUMP.EQ:  branch = "beq"; break;
             case CJUMP.NE:  branch = "bne"; break;
             case CJUMP.LT:  branch = "blt"; break;
@@ -88,8 +96,16 @@ public class Codegen extends CodeVisitor {
             default: throw new IllegalArgumentException("Unknown relation " + node.relop);
         }
         Temp[] sources = {node.left.accept(this), node.right.accept(this)};
-        code.add(new OPER("\t" + branch + "\t`s0,\t`s1,\t`j0", null, sources,
-                          Arrays.asList(node.iftrue, node.iffalse)));
+        String instruction = "\t" + branch + "\t`s0,\t`s1,\t`j0";
+        if (executable) {
+            // Conditional branches only reach 4 KiB. Branch over a long jump instead.
+            Label next = new Label();
+            code.add(new OPER(instruction, null, sources, Collections.singletonList(next)));
+            code.add(new OPER("\tj\t`j0", null, null, Collections.singletonList(node.iftrue)));
+            code.add(new Assem.LABEL(next + ":", next));
+        } else {
+            code.add(new OPER(instruction, null, sources, Arrays.asList(node.iftrue, node.iffalse)));
+        }
     }
 
     public Temp visit(TEMP node) {
@@ -147,7 +163,7 @@ public class Codegen extends CodeVisitor {
         Temp result = new Temp();
         Address address = address(node.exp);
         // The reference assembly annotates loads through a bare register.
-        String operand = address.displacement.isEmpty() ? "(`s0) // this guy" : address.displacement + "(`s0)";
+        String operand = !executable && address.displacement.isEmpty() ? "(`s0) // this guy" : address.displacement + "(`s0)";
         operation("\tlw\t`d0,\t" + operand, result, address.base);
         return result;
     }
@@ -171,7 +187,7 @@ public class Codegen extends CodeVisitor {
             }
             if (node.binop == BINOP.MUL && constant > 0 && Integer.bitCount(constant) == 1) {
                 int shift = Integer.numberOfTrailingZeros(constant);
-                operation("\tsll\t`d0,\t`s0,\t" + shift, result, left.accept(this));
+                operation((executable ? "\tslli" : "\tsll") + "\t`d0,\t`s0,\t" + shift, result, left.accept(this));
                 return result;
             }
             long immediate = node.binop == BINOP.MINUS ? -(long) constant : constant;
@@ -270,7 +286,7 @@ public class Codegen extends CodeVisitor {
         if (!stack.isEmpty()) uses.add(RiscvFrame.SP);
         frame.maxArgOffset = Math.max(frame.maxArgOffset, offset);
         code.add(new OPER(instruction, RiscvFrame.calldefs.clone(), uses.toArray(new Temp[0]), null));
-        code.add(new OPER("\t// Call sink", null, RiscvFrame.calldefs.clone(), null));
+        if (!executable) code.add(new OPER("\t// Call sink", null, RiscvFrame.calldefs.clone(), null));
         return frame.RV();
     }
 

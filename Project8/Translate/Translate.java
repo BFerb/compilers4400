@@ -72,6 +72,25 @@ public class Translate implements Absyn.TreeVisitor
     }
 
     private LinkedList<Frag> frags = new LinkedList<Frag>();
+    public static Translate checked(Absyn.Program parse) {
+        Semant.ClassBuilder builder = new Semant.ClassBuilder();
+        builder.build(parse);
+        if (builder.hasErrors()) {
+            return null;
+        }
+
+        Semant.TypeChecker checker =
+            new Semant.TypeChecker(builder.getClassEnv());
+        checker.check(parse);
+        if (checker.hasErrors()) {
+            return null;
+        }
+
+        Translate translate = new Translate(new Riscv.RiscvFrame());
+        parse.accept(translate);
+        return translate;
+    }
+
     public List<Frag> results() { return frags; }
 
     private HashMap<String, CLASS>  classEnv  = new HashMap<String, CLASS>();
