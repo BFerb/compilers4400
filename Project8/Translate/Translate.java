@@ -72,7 +72,13 @@ public class Translate implements Absyn.TreeVisitor
     }
 
     private LinkedList<Frag> frags = new LinkedList<Frag>();
+    private boolean executable;
+
     public static Translate checked(Absyn.Program parse) {
+        return checked(parse, false);
+    }
+
+    public static Translate checked(Absyn.Program parse, boolean executable) {
         Semant.ClassBuilder builder = new Semant.ClassBuilder();
         builder.build(parse);
         if (builder.hasErrors()) {
@@ -87,6 +93,7 @@ public class Translate implements Absyn.TreeVisitor
         }
 
         Translate translate = new Translate(new Riscv.RiscvFrame());
+        translate.executable = executable;
         parse.accept(translate);
         return translate;
     }
@@ -98,6 +105,18 @@ public class Translate implements Absyn.TreeVisitor
     private HashMap<String, Label>  staticEnv = new HashMap<String, Label>();
     private HashMap<String, Label>  vtableEnv = new HashMap<String, Label>();
     private Table<Frame.Access>     varEnv    = new Table<Frame.Access>();
+
+    private static boolean isThreadClass(CLASS type) {
+        for (CLASS c = type; c != null; c = c.parent)
+            if (c.name.equals("Thread")) return true;
+        return false;
+    }
+
+    private Tree.Stm monitorCall(String operation) {
+        Tree.Exp receiver = varEnv.get("this").exp(frame);
+        return EXP(frame.externalCall(Symbol.symbol(operation),
+            java.util.Collections.singletonList(receiver)));
+    }
 
     private Label findMethodLabel(CLASS owner, String name)
     {
@@ -138,6 +157,17 @@ public class Translate implements Absyn.TreeVisitor
             LinkedList<Label> methods = new LinkedList<Label>();
             for (Types.FIELD member : c.checktype.instance.methods) {
                 methods.add(findMethodLabel(c.checktype, member.name));
+            }
+            if (executable && isThreadClass(c.checktype)) {
+                // Store the thread entry before the vtable so normal dispatch offsets stay valid.
+                Types.FIELD run = c.checktype.instance.methods.get("run");
+                String target = "_rt_empty_run";
+                if (run != null) {
+                    Types.FUNCTION fn = (Types.FUNCTION) run.type;
+                    if (fn.result instanceof Types.VOID && fn.formals.size() == 0)
+                        target = findMethodLabel(c.checktype, "run").toString();
+                }
+                frags.add(new DataFrag("\t.data\n\t.align 2\n\t.word " + target));
             }
             frags.add(new DataFrag(
                 frame.record(vtableEnv.get(c.name), methods)));
@@ -188,7 +218,8 @@ public class Translate implements Absyn.TreeVisitor
                 parameter.accept(this);
             }
 
-            Tree.Stm body = null;
+            boolean locked = executable && m.synced;
+            Tree.Stm body = locked ? monitorCall("rt_enter") : null;
             for (Absyn.VarDecl local : m.locals) {
                 body = SEQ(body, local.accept(this).unNx());
             }
@@ -199,7 +230,16 @@ public class Translate implements Absyn.TreeVisitor
             if (!(m instanceof Absyn.VoidDecl)) {
                 Tree.Exp result = m.returnVal == null
                     ? CONST(0) : m.returnVal.accept(this).unEx();
+                if (locked) {
+                    // Evaluate the return expression under the lock, across the release call.
+                    Tree.Exp saved = TEMP(new Temp());
+                    body = SEQ(body, MOVE(saved, result));
+                    body = SEQ(body, monitorCall("rt_leave"));
+                    result = saved;
+                }
                 body = SEQ(body, MOVE(TEMP(frame.RV()), result));
+            } else if (locked) {
+                body = SEQ(body, monitorCall("rt_leave"));
             }
 
             // Assem.Main adds the calling convention moves after trace scheduling.

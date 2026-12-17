@@ -26,7 +26,7 @@ public class Compiler {
         try (Reader input = args.length == 0 || args[0].equals("-")
                 ? new InputStreamReader(System.in) : new FileReader(args[0])) {
             Program program = new MiniJavaParser(input).Goal();
-            Translate translator = Translate.checked(program);
+            Translate translator = Translate.checked(program, true);
             if (translator == null) System.exit(1);
             PrintWriter out = new PrintWriter(System.out);
             for (Frag frag : translator.results()) {

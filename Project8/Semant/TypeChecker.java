@@ -574,8 +574,8 @@ public class TypeChecker extends TypeCheckerVisitorAdapter
         {
             if (call.args.size() != 1)
                 error("Xinu.threadCreate expects one argument");
-            else
-                checkExpr(call.args.get(0));
+            else if (!compatible(checkExpr(call.args.get(0)), classEnv.get("Thread").instance))
+                error("Xinu.threadCreate requires a Thread");
         }
         else
         {

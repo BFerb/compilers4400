@@ -8,14 +8,17 @@ MiniJava Scanner
 
 ## End-to-end MiniJava compiler
 
-From `Project8` on a case-sensitive filesystem, run `make` with a JDK and JavaCC on the path. The compiler accepts a source file or standard input and writes RV32 assembly to standard output.
+Run these commands from `Project8` with JDK 21, Python 3, and RARS 1.6. Use your RARS JAR path in each command. The builder uses the checked-in Java parser and produces an executable compiler JAR. On a case-insensitive checkout it uses Git to recover the source file hidden by the `Tree.Exp` and `Tree.EXP` filename collision.
 
 ```sh
-java Assem.Compiler tests/programs/Factorial.java > Factorial.s
-cat tests/rars-runtime.s Factorial.s > Factorial-run.s
-java -jar /path/to/rars.jar nc me ae1 se1 Factorial-run.s
+java BuildCompiler.java
+python run.py tests/programs/Factorial.java --rars /path/to/rars.jar
+python run.py tests/programs/ThreadGood.java --rars /path/to/rars.jar
+python tests/end_to_end.py /path/to/rars.jar
 ```
 
-Factorial prints `3628800`. The test runtime supplies allocation, bounds and null traps, and basic Xinu I/O for RARS 1.6. Running programs that create or synchronize threads requires additional Xinu integration.
+Factorial prints `3628800`. Replace its source path with another MiniJava program to run it. To inspect the RV32 assembly, use `java -jar build/minijava.jar tests/programs/Factorial.java`. The compiler also accepts standard input. On a case-sensitive course machine, the existing `make` target builds the earlier stage tools and the final driver. Pass `--classpath .` to the Python commands to use that build.
 
-Run `python tests/end_to_end.py /path/to/rars.jar` from `Project8` to compare each single-threaded example's entire output with a JDK run. For an already-built compiler JAR, add `--classpath /path/to/compiler.jar`. The test runtime prints one line per `Xinu.printint` call.
+The RARS runtime implements allocation, array and null traps, Xinu console I/O, cooperative scheduling, and reentrant synchronized methods. Workers run when the current thread yields, sleeps, waits for a monitor, or finishes. Each worker has a 64 KiB stack. The simulator interprets sleep durations in milliseconds and prints a newline after each `Xinu.printint`.
+
+The suite executes every repository example and a thread handoff regression. It compares output against a JDK run with a small Xinu adapter. For ThreadGood, it checks both executions against the legal output orders because either worker can acquire the monitor first.

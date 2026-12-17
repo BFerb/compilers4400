@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 
 TESTS = Path(__file__).resolve().parent
@@ -20,6 +21,12 @@ def run(tool, args, **options):
 XINU = """
 class Xinu {
     private static final java.util.Scanner input = new java.util.Scanner(System.in);
+    static void threadCreate(Thread worker) { worker.start(); }
+    static void yield() { Thread.yield(); }
+    static void sleep(int ms) throws RuntimeException {
+        try { Thread.sleep(Math.max(0, ms)); }
+        catch (InterruptedException e) { throw new RuntimeException(e); }
+    }
     static void printint(int n) { System.out.println(n); }
     static void print(String s) { System.out.print(s); }
     static void println() { System.out.println(); }
@@ -36,24 +43,30 @@ def compare(source, work, compiler, simulator):
                      source.read_text()).group(1)
     stdin = "17\n"
     expected = run("java", ["-cp", work, main], input=stdin)
-    assembly = run("java", ["-cp", compiler, "Assem.Compiler", source])
-    program = work / "run.s"
-    program.write_text((TESTS / "rars-runtime.s").read_text() + "\n" + assembly)
-    actual = run("java", ["-jar", simulator, "nc", "me", "ae1", "se1", program], input=stdin)
+    result = subprocess.run([sys.executable, str(TESTS.parent / "run.py"), str(source),
+                             "--classpath", str(compiler), "--rars", str(simulator)],
+                            input=stdin, text=True, capture_output=True, timeout=60)
+    if result.returncode:
+        raise RuntimeError(result.stderr or result.stdout or f"exit {result.returncode}")
+    actual = result.stdout
+    if source.name == "ThreadGood.java":
+        # Either worker can increment first. Both increments can finish before either print.
+        allowed = {"field = 1\nfield = 11\n", "field = 10\nfield = 11\n", "field = 11\nfield = 11\n"}
+        if expected not in allowed or actual not in allowed:
+            raise AssertionError(f"invalid synchronized output: JDK {expected!r}, RARS {actual!r}")
+        return
     if actual != expected:
         raise AssertionError(f"expected {expected[:180]!r}, got {actual[:180]!r}")
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("rars", type=Path)
-    parser.add_argument("--classpath", type=Path, default=TESTS.parent)
+    parser.add_argument("--classpath", type=Path, default=TESTS.parent / "build/minijava.jar")
     args = parser.parse_args()
     failures = 0
     with tempfile.TemporaryDirectory() as temp:
-        for source in sorted((TESTS / "programs").glob("*.java")):
-            if source.stem == "ThreadGood":
-                print("SKIP ThreadGood (requires the Xinu thread runtime)")
-                continue
+        examples = sorted((TESTS / "programs").glob("*.java"))
+        for source in examples + [TESTS / "ThreadHandshake.java"]:
             try:
                 compare(source, Path(temp) / source.stem, args.classpath.resolve(), args.rars.resolve())
                 print("PASS", source.stem, flush=True)
